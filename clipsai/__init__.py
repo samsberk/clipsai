@@ -6,6 +6,7 @@ from .media.editor import MediaEditor
 from .media.video_file import VideoFile
 from .resize.resize import resize
 from .transcribe.transcriber import Transcriber
+from .utils.youtube_handler import YouTubeHandler
 
 # Types
 from .clip.clip import Clip
@@ -28,5 +29,6 @@ __all__ = [
     "Transcription",
     "VideoFile",
     "Word",
+    "YouTubeHandler",
     "resize",
 ]
