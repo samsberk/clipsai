@@ -5,8 +5,15 @@ from .media.audiovideo_file import AudioVideoFile
 from .media.editor import MediaEditor
 from .media.video_file import VideoFile
 from .resize.resize import resize
-from .transcribe.transcriber import Transcriber
 from .utils.youtube_handler import YouTubeHandler
+
+# Optional: Transcriber requires WhisperX
+try:
+    from .transcribe.transcriber import Transcriber
+    _transcriber_available = True
+except ImportError:
+    Transcriber = None
+    _transcriber_available = False
 
 # Types
 from .clip.clip import Clip
@@ -25,10 +32,13 @@ __all__ = [
     "MediaEditor",
     "Segment",
     "Sentence",
-    "Transcriber",
     "Transcription",
     "VideoFile",
     "Word",
     "YouTubeHandler",
     "resize",
 ]
+
+# Only add Transcriber if available
+if _transcriber_available:
+    __all__.append("Transcriber")
