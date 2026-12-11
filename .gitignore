@@ -179,6 +179,7 @@ env/
 dev-env/
 .venv/
 .env/
+.venvs/
 
 # Jupyter notebooks
 .ipynb_checkpoints/
