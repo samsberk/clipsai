@@ -202,4 +202,4 @@ clipsai/data
 test_files/
 
 # Ignore macOS system files
-.DS_Store
+.DS_Store.venvs/

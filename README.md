@@ -30,7 +30,7 @@ Every time you open a new terminal, activate the virtual environment and pass an
 
 ```bash
 source .venvs/clipsai/bin/activate
-python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=SibDd7dxRzs"
+python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=otawyZaOxvs"
 ```
 
 ---
