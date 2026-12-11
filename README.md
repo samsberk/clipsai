@@ -4,25 +4,32 @@ An open-source Python library that automatically converts long videos into engag
 
 ## 🚀 Quick Setup & Usage (From Scratch)
 
-Follow these short and sweet steps to set up and run clip generation locally without polluting your system:
+Follow these short and sweet steps to clone, set up, and run clip generation locally:
 
-### 1. Create & Activate Virtual Environment
+### 1. Clone & Enter Project
+```bash
+git clone https://github.com/samsberk/clipsai.git
+cd clipsai
+```
+
+### 2. Create & Activate Virtual Environment
 ```bash
 python3 -m venv .venvs/clipsai
 source .venvs/clipsai/bin/activate
 ```
 
-### 2. Install Dependencies
+### 3. Install Dependencies
 ```bash
 pip install --upgrade pip
 pip install -e .
 pip install whisperx@git+https://github.com/m-bain/whisperx.git yt-dlp imageio-ffmpeg
 ```
 
-### 3. Run YouTube Clip Generator
-Pass any YouTube video URL. It will automatically download the video, cache the transcript, find the 5 best 30–90 second clips based on YouTube engagement heatmaps, and export `.mp4` clips.
+### 4. Run YouTube Clip Generator
+Every time you open a new terminal, activate the virtual environment and pass any YouTube video URL:
 
 ```bash
+source .venvs/clipsai/bin/activate
 python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=SibDd7dxRzs"
 ```
 
