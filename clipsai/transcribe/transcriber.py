@@ -37,6 +37,7 @@ class Transcriber:
         model_size: str = None,
         device: str = None,
         precision: str = None,
+        threads: int = None,
     ) -> None:
         """
         Parameters
@@ -47,9 +48,12 @@ class Transcriber:
         device: str
             PyTorch device to perform computations on. Default is None, which auto
             detects the correct device.
-        precision: 'float16' | 'int8'
+        precision: 'float16' | 'int8' | 'float32'
             Precision to perform prediction with. Default is None, which selects
             float16 if cuda is available and int8 if not (cpu).
+        threads: int
+            Number of threads for faster-whisper inference. Default is None, which
+            uses faster-whisper's default. Set to 1 for stability with OpenBLAS.
         """
         self._config_manager = TranscriberConfigManager()
         self._type_checker = TypeChecker()
@@ -83,6 +87,7 @@ class Transcriber:
             whisper_arch=self._model_size,
             device=self._device,
             compute_type=self._precision,
+            threads=threads,
         )
 
     def transcribe(

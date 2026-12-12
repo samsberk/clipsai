@@ -18,12 +18,6 @@ os.environ["NLTK_DATA"] = str(RUNTIME_DIR / "cache" / "nltk_data")
 os.environ["MPLCONFIGDIR"] = str(RUNTIME_DIR / "cache" / "matplotlib")
 os.environ["NUMBA_CACHE_DIR"] = str(RUNTIME_DIR / "cache" / "numba")
 
-# Allow multiple threads for better CPU parallelism
-# Set to number of CPU cores minus 1 to leave one core for system
-import multiprocessing
-num_cores = multiprocessing.cpu_count()
-os.environ["OMP_NUM_THREADS"] = str(max(1, num_cores - 1))
-
 os.environ["PATH"] = (
     f"{RUNTIME_DIR / 'media-tools' / 'ffmpeg'}:"
     f"{RUNTIME_DIR / 'media-tools' / 'ffprobe'}:"
@@ -145,14 +139,18 @@ def get_optimal_transcribe_config():
     import multiprocessing
 
     if torch.cuda.is_available():
-        return {"device": "cuda", "precision": "float16", "batch_size": 16}
+        return {"device": "cuda", "precision": "float16", "batch_size": 16, "threads": 4}
     else:
-        # CPU mode - use int8 quantization for speed on CPU
-        # Higher batch_size speeds up CPU inference with int8 quantization
+        # CPU mode - use float32 for stability on CPU
+        # int8 quantization can cause segfaults with certain OpenBLAS configurations
         num_cores = multiprocessing.cpu_count()
-        # Use larger batch size up to 8 for CPU parallelism
-        batch_size = min(8, max(4, num_cores // 2))
-        return {"device": "cpu", "precision": "int8", "batch_size": batch_size}
+        # Use smaller batch size for CPU
+        batch_size = min(4, max(2, num_cores // 4))
+        # Set OMP_NUM_THREADS to 1 to avoid OpenBLAS segfaults with multiprocessing
+        # OpenBLAS threading + Python multiprocessing = memory corruption
+        os.environ["OMP_NUM_THREADS"] = "1"
+        # Use 1 thread for stability with OpenBLAS
+        return {"device": "cpu", "precision": "float32", "batch_size": batch_size, "threads": 1}
 
 
 def load_or_create_transcript(video_path):
@@ -171,6 +169,7 @@ def load_or_create_transcript(video_path):
             model_size="small",
             device=config["device"],
             precision=config["precision"],
+            threads=config.get("threads", 1),
         )
         transcription = transcriber.transcribe(str(video_path), batch_size=config["batch_size"])
         transcription.store_as_json_file(str(transcript_path))
