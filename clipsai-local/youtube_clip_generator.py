@@ -342,7 +342,7 @@ def extract_clip_captions(transcription: Transcription, clip_start: float, clip_
     return captions
 
 
-def generate_clip_captions(video_path, transcription: Transcription, clips: list, clips_dir) -> None:
+def generate_clip_captions(video_path, transcription: Transcription, clips: list, clips_dir, burn: bool = False) -> None:
     """Generate SRT caption files for each clip.
 
     Args:
@@ -350,6 +350,7 @@ def generate_clip_captions(video_path, transcription: Transcription, clips: list
         transcription: Transcription object with sentence/character info
         clips: List of clip dictionaries with 'start', 'end', 'file' keys
         clips_dir: Directory containing the clips
+        burn: If True, burn captions into the video pixels (creates *_with_captions.mp4)
     """
     for clip in clips:
         clip_start = clip["start"]
@@ -379,10 +380,74 @@ def generate_clip_captions(video_path, transcription: Transcription, clips: list
         srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
         print(f"Generated captions: {srt_path}", flush=True)
 
+        if burn:
+            # Burn captions into the video
+            video_clip_path = clips_dir / f"{clip_name}.mp4"
+            output_captioned_path = clips_dir / f"{clip_name}_with_captions.mp4"
+            burn_captions_to_video(video_clip_path, srt_path, output_captioned_path)
+
+
+def burn_captions_to_video(video_path, srt_path, output_path):
+    """Burn SRT captions into the video file using FFmpeg.
+
+    Uses a professional style: White text, black outline, bottom-centered.
+    """
+    import subprocess
+
+    video_path = Path(video_path)
+    srt_path = Path(srt_path)
+    output_path = Path(output_path)
+
+    # Style definition for FFmpeg subtitles filter
+    # Alignment=2: Bottom-center
+    # MarginV=30: Vertical margin from bottom
+    # Outline=1.5: Thickness of the black border
+    # FontSize=18: Base font size
+    style = (
+        "FontSize=18,"
+        "PrimaryColour=&H00FFFFFF,"  # White
+        "OutlineColour=&H00000000,"  # Black
+        "BorderStyle=1,"
+        "Outline=1.5,"
+        "Shadow=0,"
+        "Alignment=2,"
+        "MarginV=30,"
+        "FontName=Arial"
+    )
+
+    # Use absolute path for SRT and escape it for FFmpeg
+    # FFmpeg subtitles filter requires escaped paths
+    abs_srt_path = str(srt_path.absolute()).replace("\\", "/").replace(":", "\\:")
+
+    cmd = [
+        os.environ.get("CLIPSAI_FFMPEG_BIN", "ffmpeg"),
+        "-y",  # Overwrite
+        "-i", str(video_path),
+        "-vf", f"subtitles='{abs_srt_path}':force_style='{style}'",
+        "-c:a", "copy",  # Keep original audio
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "23",
+        str(output_path)
+    ]
+
+    print(f"Burning captions into {video_path.name}...", flush=True)
+    try:
+        subprocess.run(cmd, check=True, capture_output=True)
+        print(f"Successfully created: {output_path.name}", flush=True)
+    except subprocess.CalledProcessError as e:
+        print(f"Failed to burn captions: {e.stderr.decode()}", flush=True)
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
+    parser.add_argument(
+        "--burn-captions",
+        action="store_true",
+        help="Burn captions into the video pixels (creates *_with_captions.mp4). "
+             "Without this flag, only .srt caption files are generated.",
+    )
     args = parser.parse_args()
 
     video_path, info = download_video(args.url)
@@ -409,7 +474,7 @@ def main():
 
     # Generate captions for each clip
     clips_dir = video_path.parent / "clips"
-    generate_clip_captions(video_path, transcription, manifest, clips_dir)
+    generate_clip_captions(video_path, transcription, manifest, clips_dir, burn=args.burn_captions)
 
 
 if __name__ == "__main__":
