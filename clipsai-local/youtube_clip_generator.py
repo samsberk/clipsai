@@ -17,7 +17,13 @@ os.environ["XDG_CACHE_HOME"] = str(RUNTIME_DIR / "cache")
 os.environ["NLTK_DATA"] = str(RUNTIME_DIR / "cache" / "nltk_data")
 os.environ["MPLCONFIGDIR"] = str(RUNTIME_DIR / "cache" / "matplotlib")
 os.environ["NUMBA_CACHE_DIR"] = str(RUNTIME_DIR / "cache" / "numba")
-os.environ["OMP_NUM_THREADS"] = "1"
+
+# Allow multiple threads for better CPU parallelism
+# Set to number of CPU cores minus 1 to leave one core for system
+import multiprocessing
+num_cores = multiprocessing.cpu_count()
+os.environ["OMP_NUM_THREADS"] = str(max(1, num_cores - 1))
+
 os.environ["PATH"] = (
     f"{RUNTIME_DIR / 'media-tools' / 'ffmpeg'}:"
     f"{RUNTIME_DIR / 'media-tools' / 'ffprobe'}:"
@@ -136,12 +142,17 @@ def get_optimal_transcribe_config():
     MPS is not supported by ctranslate2 backend.
     """
     import torch
+    import multiprocessing
 
     if torch.cuda.is_available():
         return {"device": "cuda", "precision": "float16", "batch_size": 16}
     else:
         # CPU mode - use int8 quantization for speed on CPU
-        return {"device": "cpu", "precision": "int8", "batch_size": 4}
+        # Higher batch_size speeds up CPU inference with int8 quantization
+        num_cores = multiprocessing.cpu_count()
+        # Use larger batch size up to 8 for CPU parallelism
+        batch_size = min(8, max(4, num_cores // 2))
+        return {"device": "cpu", "precision": "int8", "batch_size": batch_size}
 
 
 def load_or_create_transcript(video_path):
