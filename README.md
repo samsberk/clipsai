@@ -2,35 +2,51 @@
 
 An open-source Python library that automatically converts long videos into engaging clips using transcripts and YouTube engagement heatmaps.
 
+## What It Does
+
+ClipsAI provides four main pipelines:
+
+- **Transcription** — WhisperX-powered speech-to-text with character/word/sentence-level timestamps
+- **Clip Finding** — Embedding-based TextTiling (SentenceTransformer + cosine-similarity depth scoring) to find topically coherent segments
+- **Speaker Diarization & Resizing** — pyannote diarization, scene detection, face tracking (MTCNN + MediaPipe), and intelligent aspect-ratio cropping (e.g., 16:9 → 9:16)
+- **Media Editing** — ffmpeg wrappers for trim, crop, concatenate, transcode, and watermark
+
+The standalone YouTube Clip Generator combines YouTube "Most Replayed" heatmaps with sentence-boundary-aware selection to produce five 30–90 second clips from any YouTube video.
+
 ## 🚀 Quick Setup & Usage (From Scratch)
 
-Follow these short and sweet steps to clone, set up, and run clip generation locally:
-
 ### 1. Clone & Enter Project
+
 ```bash
 git clone https://github.com/samsberk/clipsai.git
 cd clipsai
 ```
 
 ### 2. Create & Activate Virtual Environment
+
+Requires Python 3.11 or later:
+
 ```bash
 python3 -m venv .venvs/clipsai
 source .venvs/clipsai/bin/activate
 ```
 
 ### 3. Install Dependencies
+
 ```bash
 pip install --upgrade pip
 pip install -e .
-pip install whisperx@git+https://github.com/m-bain/whisperx.git yt-dlp imageio-ffmpeg
+pip install whisperx yt-dlp imageio-ffmpeg
 ```
 
+> **Optional but recommended:** Install a JavaScript runtime ([Node.js](https://nodejs.org/) or [Deno](https://deno.land/)). yt-dlp requires a JS runtime for full YouTube format extraction on newer YouTube endpoints.
+
 ### 4. Run YouTube Clip Generator
+
 Every time you open a new terminal, activate the virtual environment and pass any YouTube video URL:
 
 ```bash
-source .venvs/clipsai/bin/activate
-python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=otawyZaOxvs"
+source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=eHQWaFDZvn4"
 ```
 
 ---
@@ -57,6 +73,54 @@ Generated assets are stored neatly inside your Downloads folder:
 ---
 
 ## 💡 Key Features
+
 - **Zero System Pollution:** All isolated runtimes and caches are neatly contained.
 - **Transcript Caching:** Subsequent runs on the same video skip transcription entirely.
 - **Smart Clip Selection:** Combines YouTube most-replayed heatmaps with sentence-boundary awareness.
+
+## How It Works (Pipeline)
+
+1. **Download** — `yt-dlp` fetches the video + YouTube engagement heatmap. Already-downloaded videos are reused.
+2. **Transcribe** — WhisperX (`small`, CPU, float32, single-threaded) transcribes and aligns characters/words/sentences. Results are cached.
+3. **Score** — Candidate windows are placed around heatmap peaks, aligned to sentence boundaries, and scored by heatmap overlap.
+4. **Select** — Top 5 non-overlapping clips are chosen. If fewer than 5 are found, the embedding-based `ClipFinder` (TextTiling) fills the gap.
+5. **Cut** — `MediaEditor.trim` produces each clip with `libx264` + `aac` encoding.
+
+## Local Environment Isolation
+
+All caches and runtime artifacts stay inside the project:
+
+- `clipsai-local/cache/` — HuggingFace models, Torch, NLTK data, matplotlib, numba, yt-dlp
+- `clipsai-local/media-tools/` — Self-contained `ffmpeg` / `ffprobe` shims backed by `imageio-ffmpeg` (no system install required)
+
+## Library API
+
+```python
+from clipsai import Transcriber, ClipFinder, MediaEditor, YouTubeHandler, resize
+
+# Download + transcribe
+yt = YouTubeHandler(output_dir="/tmp/videos")
+path = yt.process_input("https://www.youtube.com/watch?v=...")
+
+t = Transcriber(model_size="small", device="cpu", precision="float32")
+transcription = t.transcribe(path)
+
+# Find clips
+finder = ClipFinder(min_clip_duration=30, max_clip_duration=90)
+clips = finder.find_clips(transcription)
+
+# Cut
+editor = MediaEditor()
+editor.trim(media_file=..., start_time=clips[0].start_time, end_time=clips[0].end_time, trimmed_media_file_path="clip.mp4")
+
+# Resize to vertical (requires pyannote auth token)
+# crops = resize(video_file_path=path, pyannote_auth_token="hf_...", aspect_ratio=(9, 16))
+```
+
+## Demos & Tests
+
+```bash
+python clipsai-demo.py              # Full demo (use --with-embeddings to run ClipFinder)
+python clipsai-demo-fast.py         # Quick import + utility check
+pytest tests/                       # Full test suite
+```

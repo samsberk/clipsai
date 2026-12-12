@@ -11,6 +11,7 @@ Notes
 from __future__ import annotations
 from datetime import datetime
 import logging
+import os
 
 # current package imports
 from .exceptions import TranscriptionError
@@ -25,7 +26,20 @@ from clipsai.utils.type_checker import TypeChecker
 import nltk
 from nltk.tokenize import sent_tokenize
 
-nltk.download("punkt")
+
+def _ensure_nltk_punkt() -> None:
+    download_dir = os.environ.get("NLTK_DATA")
+    for resource, package in (
+        ("tokenizers/punkt", "punkt"),
+        ("tokenizers/punkt_tab", "punkt_tab"),
+    ):
+        try:
+            nltk.data.find(resource)
+        except LookupError:
+            nltk.download(package, download_dir=download_dir, quiet=True)
+
+
+_ensure_nltk_punkt()
 
 
 class Transcription:
@@ -168,6 +182,7 @@ class Transcription:
                     end_time=sentence_info["end_time"],
                     start_char=sentence_info["start_char"],
                     end_char=sentence_info["end_char"],
+                    text=sentence_info["sentence"],
                 )
             )
         return sentences
@@ -552,9 +567,14 @@ class Transcription:
         self._assert_valid_transcription_data(transcription)
 
         if isinstance(transcription["time_created"], str):
-            transcription["time_created"] = datetime.strptime(
-                transcription["time_created"], "%Y-%m-%d %H:%M:%S.%f"
-            )
+            try:
+                transcription["time_created"] = datetime.fromisoformat(
+                    transcription["time_created"]
+                )
+            except ValueError:
+                transcription["time_created"] = datetime.strptime(
+                    transcription["time_created"], "%Y-%m-%d %H:%M:%S.%f"
+                )
 
         self._created_time = transcription["time_created"]
         self._source_software = transcription["source_software"]
@@ -642,6 +662,9 @@ class Transcription:
             the word_info built from the char_info
         """
         char_info = self.get_char_info()
+        if not char_info:
+            self._word_info = []
+            return []
 
         # final destination for word_info
         word_info = []
@@ -789,6 +812,9 @@ class Transcription:
         None
         """
         char_info = self.get_char_info()
+        if not char_info:
+            self._sentence_info = []
+            return []
         sentences = sent_tokenize(self.text)
 
         # final destination for sentence_info

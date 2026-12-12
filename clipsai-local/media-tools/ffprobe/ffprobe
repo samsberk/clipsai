@@ -1,1 +1,5 @@
-/usr/local/bin/ffprobe
+#!/bin/sh
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)"
+PYTHON_BIN="${CLIPSAI_PYTHON_BIN:-$REPO_ROOT/.venvs/clipsai/bin/python}"
+exec "$PYTHON_BIN" "$SCRIPT_DIR/../ffprobe_script.py" "$@"
