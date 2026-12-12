@@ -1,7 +1,11 @@
 import argparse
 import functools
+import glob
 import json
 import os
+import re
+import shutil
+import sys
 from pathlib import Path
 
 RUNTIME_DIR = Path(__file__).resolve().parent
@@ -22,66 +26,61 @@ os.environ["PATH"] = (
 )
 
 import imageio_ffmpeg
+
 FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
+os.environ["CLIPSAI_FFMPEG_BIN"] = FFMPEG_BIN
+os.environ["CLIPSAI_PYTHON_BIN"] = sys.executable
 
-ffmpeg_wrapper = RUNTIME_DIR / 'media-tools' / 'ffmpeg' / 'ffmpeg'
-ffprobe_wrapper = RUNTIME_DIR / 'media-tools' / 'ffprobe' / 'ffprobe'
-ffmpeg_wrapper.write_text(f"#!/bin/sh\nexec {FFMPEG_BIN} \"$@\"\n")
+ffmpeg_wrapper = RUNTIME_DIR / "media-tools" / "ffmpeg" / "ffmpeg"
+ffprobe_wrapper = RUNTIME_DIR / "media-tools" / "ffprobe" / "ffprobe"
+for wrapper in (ffmpeg_wrapper, ffprobe_wrapper):
+    if wrapper.exists():
+        os.chmod(wrapper, 0o755)
 
-ffprobe_py = RUNTIME_DIR / 'media-tools' / 'ffprobe_script.py'
-ffprobe_py.write_text('''import sys, json, subprocess, imageio_ffmpeg
-path = sys.argv[-1]
-res = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", path], capture_output=True, text=True)
-streams = []
-duration = "600"
-for line in res.stderr.splitlines():
-    if "Stream #" in line:
-        if "Video:" in line:
-            streams.append({"codec_type": "video", "disposition": {"attached_pic": 0}})
-        elif "Audio:" in line:
-            streams.append({"codec_type": "audio", "disposition": {"attached_pic": 0}})
-    if "Duration:" in line:
-        parts = line.split("Duration:")[1].split(",")[0].strip()
-        h, m, s = parts.split(":")
-        duration = str(float(h) * 3600 + float(m) * 60 + float(s))
-
-if "-show_entries" in sys.argv and "format=duration" in sys.argv:
-    print(duration)
-else:
-    print(json.dumps({"streams": streams}))
-sys.stdout.flush()
-''')
-
-VENV_PYTHON = Path(__file__).resolve().parent.parent.parent / ".venvs" / "clipsai" / "bin" / "python"
-ffprobe_wrapper.write_text(f"#!/bin/sh\nexec {VENV_PYTHON} {ffprobe_py} \"$@\"\n")
-os.chmod(ffmpeg_wrapper, 0o755)
-os.chmod(ffprobe_wrapper, 0o755)
-
-import yt_dlp
 import whisperx
-from clipsai import ClipFinder, MediaEditor, Transcriber, Transcription, AudioVideoFile
+import yt_dlp
+from clipsai import AudioVideoFile, ClipFinder, MediaEditor, Transcriber, Transcription
+
+
+YOUTUBE_ID_PATTERNS = [
+    r"(?:https?://)?(?:www\.|m\.)?youtube\.com/watch\?(?:[^#\s]*&)?v=([a-zA-Z0-9_-]{11})",
+    r"(?:https?://)?(?:www\.)?youtu\.be/([a-zA-Z0-9_-]{11})",
+    r"(?:https?://)?(?:www\.|m\.)?youtube\.com/(?:embed|shorts|live)/([a-zA-Z0-9_-]{11})",
+]
+
+
+def extract_video_id(url):
+    for pattern in YOUTUBE_ID_PATTERNS:
+        match = re.search(pattern, url)
+        if match:
+            return match.group(1)
+    return None
+
+
+def detect_js_runtimes():
+    runtimes = {}
+    deno_path = shutil.which("deno")
+    if deno_path:
+        runtimes["deno"] = {"path": deno_path}
+    node_path = shutil.which("node")
+    if not node_path:
+        nvm_nodes = sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/node")))
+        if nvm_nodes:
+            node_path = nvm_nodes[-1]
+    if node_path:
+        runtimes["node"] = {"path": node_path}
+    return runtimes
 
 
 def download_video(url):
-    # Extract video ID first
-    video_id = None
-    for pattern in [
-        r'(?:https?://)?(?:www\.)?youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})',
-        r'(?:https?://)?(?:www\.)?youtu\.be/([a-zA-Z0-9_-]{11})',
-    ]:
-        import re
-        match = re.search(pattern, url)
-        if match:
-            video_id = match.group(1)
-            break
-
+    video_id = extract_video_id(url)
     if not video_id:
         raise ValueError(f"Could not extract video ID from {url}")
 
-    VIDEO_ROOT = OUTPUT_DIR / video_id
-    VIDEO_ROOT.mkdir(parents=True, exist_ok=True)
-    video_path = VIDEO_ROOT / "video.mp4"
-    info_path = VIDEO_ROOT / "metadata.json"
+    video_root = OUTPUT_DIR / video_id
+    video_root.mkdir(parents=True, exist_ok=True)
+    video_path = video_root / "video.mp4"
+    info_path = video_root / "metadata.json"
 
     if video_path.is_file() and info_path.is_file():
         print(f"Video already downloaded: {video_path}", flush=True)
@@ -89,18 +88,35 @@ def download_video(url):
         return video_path, info
 
     options = {
-        "format": "mp4/best",
+        "format": "mp4/bestvideo+bestaudio/best",
         "merge_output_format": "mp4",
-        "outtmpl": str(VIDEO_ROOT / "download_temp.%(ext)s"),
+        "outtmpl": str(video_root / "download_temp.%(ext)s"),
         "noplaylist": True,
+        "remote_components": ["ejs:github"],
     }
+    js_runtimes = detect_js_runtimes()
+    if js_runtimes:
+        options["js_runtimes"] = js_runtimes
+
     with yt_dlp.YoutubeDL(options) as downloader:
         info = downloader.extract_info(url, download=True)
         temp_path = Path(downloader.prepare_filename(info))
+        if not temp_path.is_file():
+            requested = info.get("requested_downloads") or []
+            for item in requested:
+                candidate = item.get("filepath")
+                if candidate and Path(candidate).is_file():
+                    temp_path = Path(candidate)
+                    break
+        if not temp_path.is_file():
+            mp4_candidate = temp_path.with_suffix(".mp4")
+            if mp4_candidate.is_file():
+                temp_path = mp4_candidate
+
     if not temp_path.is_file():
         raise RuntimeError("YouTube download did not produce a video file")
 
-    temp_path.rename(video_path)
+    temp_path.replace(video_path)
 
     metadata = {
         "id": info.get("id"),
@@ -110,7 +126,22 @@ def download_video(url):
     }
     info_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     print(f"Video: {video_path}", flush=True)
-    return video_path, info
+    return video_path, metadata
+
+
+def get_optimal_transcribe_config():
+    """Determine optimal transcription settings based on available hardware.
+
+    Note: faster-whisper (used by whisperx) only supports cuda and cpu devices.
+    MPS is not supported by ctranslate2 backend.
+    """
+    import torch
+
+    if torch.cuda.is_available():
+        return {"device": "cuda", "precision": "float16", "batch_size": 16}
+    else:
+        # CPU mode - use int8 quantization for speed on CPU
+        return {"device": "cpu", "precision": "int8", "batch_size": 4}
 
 
 def load_or_create_transcript(video_path):
@@ -119,14 +150,18 @@ def load_or_create_transcript(video_path):
     text_path = video_root / "transcript.txt"
     if transcript_path.is_file():
         print(f"Loading cached transcript: {transcript_path}", flush=True)
-        transcription = Transcription(json.loads(transcript_path.read_text()))
+        transcription = Transcription(json.loads(transcript_path.read_text(encoding="utf-8")))
     else:
         print("Transcribing video (this result will be cached)...", flush=True)
-        whisperx.load_model = functools.partial(whisperx.load_model, threads=1)
+        config = get_optimal_transcribe_config()
+        print(f"Using config: {config}", flush=True)
+
         transcriber = Transcriber(
-            model_size="small", device="cpu", precision="float32"
+            model_size="small",
+            device=config["device"],
+            precision=config["precision"],
         )
-        transcription = transcriber.transcribe(str(video_path), batch_size=1)
+        transcription = transcriber.transcribe(str(video_path), batch_size=config["batch_size"])
         transcription.store_as_json_file(str(transcript_path))
     text_path.write_text(transcription.text or "", encoding="utf-8")
     return transcription
@@ -149,8 +184,9 @@ def cut_clips(video_path, selected, ranking_source):
             trimmed_media_file_path=str(output_path),
             video_codec="libx264",
             audio_codec="aac",
-            preset="veryfast",
-            num_threads="2",
+            crf="23",
+            preset="ultrafast",
+            num_threads="0",
         )
         if result is None:
             raise RuntimeError(f"ffmpeg failed to create {output_path}")
@@ -252,41 +288,6 @@ def select_non_overlapping(candidates):
     return selected
 
 
-def cut_clips(video_path, selected, ranking_source):
-    clips_dir = OUTPUT_DIR / "clips" / video_path.stem
-    clips_dir.mkdir(parents=True, exist_ok=True)
-    editor = MediaEditor()
-    source = AudioVideoFile(str(video_path))
-    manifest = []
-
-    for index, clip in enumerate(selected, start=1):
-        output_path = clips_dir / f"clip_{index:02d}.mp4"
-        result = editor.trim(
-            media_file=source,
-            start_time=clip["start"],
-            end_time=clip["end"],
-            trimmed_media_file_path=str(output_path),
-            video_codec="libx264",
-            audio_codec="aac",
-            preset="veryfast",
-            num_threads="2",
-        )
-        if result is None:
-            raise RuntimeError(f"ffmpeg failed to create {output_path}")
-        manifest.append({**clip, "file": output_path.name})
-        print(
-            f"Created {output_path} | {clip['start']:.1f}s-{clip['end']:.1f}s "
-            f"| score {clip['score']:.4f}",
-            flush=True,
-        )
-
-    (clips_dir / "clips.json").write_text(
-        json.dumps({"ranking_source": ranking_source, "clips": manifest}, indent=2),
-        encoding="utf-8",
-    )
-    print(f"Done: {len(selected)} clips saved in {clips_dir}", flush=True)
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
@@ -303,8 +304,13 @@ def main():
         candidates.extend(transcript_candidates(transcription))
         ranking_source = "youtube_most_replayed_and_transcript_segments"
         selected = select_non_overlapping(candidates)
+    if not selected:
+        raise RuntimeError("No non-overlapping clips found for this video")
     if len(selected) < 5:
-        raise RuntimeError(f"Only found {len(selected)} non-overlapping clips; need 5")
+        print(
+            f"Warning: only found {len(selected)} non-overlapping clips (target: 5)",
+            flush=True,
+        )
 
     cut_clips(video_path, selected, ranking_source)
 

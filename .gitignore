@@ -202,5 +202,15 @@ data/
 clipsai/data
 test_files/
 
+# Local runtime caches (models, yt-dlp, numba, nltk, etc.) - ignore all cache contents
+clipsai-local/cache/huggingface/
+clipsai-local/cache/torch/
+clipsai-local/cache/numba/
+clipsai-local/cache/yt-dlp/
+
+# Keep matplotlib fontconfig (small, needed for matplotlib)
+!clipsai-local/cache/matplotlib/
+
 # Ignore macOS system files
-.DS_Store.venvs/
+.DS_Store
+

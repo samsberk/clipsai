@@ -57,9 +57,19 @@ class Transcriber:
         if device is None:
             device = get_compute_device()
         if precision is None:
-            precision = "float16" if torch.cuda.is_available() else "int8"
+            if torch.cuda.is_available():
+                precision = "float16"
+            elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+                precision = "float16"
+            else:
+                precision = "int8"
         if model_size is None:
-            model_size = "large-v2" if torch.cuda.is_available() else "tiny"
+            if torch.cuda.is_available():
+                model_size = "medium"
+            elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+                model_size = "small"
+            else:
+                model_size = "tiny"
 
         # check valid inputs
         assert_valid_torch_device(device)

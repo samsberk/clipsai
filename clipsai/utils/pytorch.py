@@ -117,10 +117,12 @@ def get_compute_device() -> str:
     Returns
     -------
     str
-        PyTorch device to perform computations on. Ex: 'cpu', 'cuda'
+        PyTorch device to perform computations on. Ex: 'cpu', 'cuda', 'mps'
     """
     if torch.cuda.is_available():
         return "cuda"
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return "mps"
 
     return "cpu"
 

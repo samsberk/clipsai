@@ -5,13 +5,35 @@ Handles downloading YouTube videos and converting URLs to local file paths.
 Uses yt-dlp for robust YouTube video downloading.
 """
 # standard library imports
+import glob
 import logging
 import os
 import re
+import shutil
 from pathlib import Path
 
 # local package imports
 from clipsai.filesys.manager import FileSystemManager
+
+try:
+    import yt_dlp
+except ImportError:
+    yt_dlp = None
+
+
+def _detect_js_runtimes() -> dict:
+    runtimes = {}
+    deno_path = shutil.which("deno")
+    if deno_path:
+        runtimes["deno"] = {"path": deno_path}
+    node_path = shutil.which("node")
+    if not node_path:
+        nvm_nodes = sorted(glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/node")))
+        if nvm_nodes:
+            node_path = nvm_nodes[-1]
+    if node_path:
+        runtimes["node"] = {"path": node_path}
+    return runtimes
 
 
 class YouTubeHandler:
@@ -21,9 +43,9 @@ class YouTubeHandler:
 
     # Regex patterns for YouTube URL detection
     YOUTUBE_REGEX_PATTERNS = [
-        r'(?:https?://)?(?:www\.)?youtube\.com/watch\?v=([a-zA-Z0-9_-]{11})',
+        r'(?:https?://)?(?:www\.|m\.)?youtube\.com/watch\?(?:[^#\s]*&)?v=([a-zA-Z0-9_-]{11})',
         r'(?:https?://)?(?:www\.)?youtu\.be/([a-zA-Z0-9_-]{11})',
-        r'(?:https?://)?(?:www\.)?youtube\.com/embed/([a-zA-Z0-9_-]{11})',
+        r'(?:https?://)?(?:www\.|m\.)?youtube\.com/(?:embed|shorts|live)/([a-zA-Z0-9_-]{11})',
     ]
 
     def __init__(self, output_dir: str = None) -> None:
@@ -105,9 +127,7 @@ class YouTubeHandler:
         str or None
             Absolute path to the downloaded video if successful, None if failed
         """
-        try:
-            import yt_dlp
-        except ImportError:
+        if yt_dlp is None:
             logging.error(
                 "yt-dlp is not installed. Install it with: pip install yt-dlp"
             )
@@ -127,17 +147,26 @@ class YouTubeHandler:
 
             ydl_opts = {
                 "format": video_format,
+                "merge_output_format": "mp4",
                 "outtmpl": output_template,
                 "quiet": False,
                 "no_warnings": False,
                 "postprocessors": [],
+                "remote_components": ["ejs:github"],
             }
+            js_runtimes = _detect_js_runtimes()
+            if js_runtimes:
+                ydl_opts["js_runtimes"] = js_runtimes
 
             # Download the video
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 logging.info(f"Downloading YouTube video: {youtube_url}")
                 info = ydl.extract_info(youtube_url, download=True)
                 downloaded_file = ydl.prepare_filename(info)
+                if not os.path.exists(downloaded_file):
+                    mp4_candidate = os.path.splitext(downloaded_file)[0] + ".mp4"
+                    if os.path.exists(mp4_candidate):
+                        downloaded_file = mp4_candidate
 
                 if os.path.exists(downloaded_file):
                     logging.info(f"Successfully downloaded to: {downloaded_file}")
