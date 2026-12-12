@@ -1,115 +1,149 @@
 #!/usr/bin/env python3
 """
 ClipsAI Simple Demo
-Demonstrates core functionality without external dependencies
+Demonstrates core ClipsAI data structures and APIs.
+Pass --with-embeddings to also run SentenceTransformer-based ClipFinder.
 """
 
+import argparse
+from datetime import datetime
+from pathlib import Path
 import sys
-sys.path.insert(0, '/Users/samsberk/dev/clipsai')
+
+REPO_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO_ROOT))
 
 from clipsai import (
-    Transcription, Sentence, Word, Character,
-    Clip, ClipFinder, YouTubeHandler
+    Character,
+    Clip,
+    ClipFinder,
+    Sentence,
+    Transcription,
+    Word,
+    YouTubeHandler,
 )
 from clipsai.clip.clipfinder import ClipFinderConfigManager
 
-print("=" * 70)
-print("🎬 ClipsAI Library Demo")
-print("=" * 70)
 
-# Demo 1: Create a sample transcription
-print("\n📝 Demo 1: Creating Sample Transcription")
-print("-" * 70)
+def build_sample_transcription() -> Transcription:
+    text = (
+        "Hello everyone, today we are talking about artificial intelligence. "
+        "Modern speech models align every word and character to exact timestamps. "
+        "ClipsAI uses those timestamps to find engaging segments automatically."
+    )
+    char_info = [
+        {
+            "char": ch,
+            "start_time": round(idx * 0.15, 3),
+            "end_time": round((idx + 1) * 0.15, 3),
+            "speaker": None,
+        }
+        for idx, ch in enumerate(text)
+    ]
+    return Transcription(
+        {
+            "source_software": "demo",
+            "time_created": datetime.now(),
+            "language": "en",
+            "num_speakers": None,
+            "char_info": char_info,
+        }
+    )
 
-# Create sample words with timing information
-words = [
-    Word(text="Hello", start_time=0.0, end_time=0.5),
-    Word(text="everyone", start_time=0.6, end_time=1.2),
-    Word(text="today", start_time=1.3, end_time=1.8),
-    Word(text="we're", start_time=1.9, end_time=2.3),
-    Word(text="talking", start_time=2.4, end_time=3.0),
-    Word(text="about", start_time=3.1, end_time=3.5),
-    Word(text="artificial", start_time=3.6, end_time=4.2),
-    Word(text="intelligence", start_time=4.3, end_time=5.0),
-]
 
-# Create a sentence from words
-sentence = Sentence(
-    text="Hello everyone today we're talking about artificial intelligence",
-    start_time=0.0,
-    end_time=5.0,
-    words=words
-)
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--with-embeddings",
+        action="store_true",
+        help="Run ClipFinder with SentenceTransformer embeddings (downloads model if uncached)",
+    )
+    args = parser.parse_args()
 
-# Create a transcription
-transcription = Transcription(
-    sentences=[sentence],
-    language="en"
-)
+    print("=" * 70)
+    print("ClipsAI Library Demo")
+    print("=" * 70)
 
-print(f"✓ Created transcription: {len(transcription.sentences)} sentence")
-print(f"  Text: '{transcription.sentences[0].text}'")
-print(f"  Duration: {transcription.sentences[0].start_time}s - {transcription.sentences[0].end_time}s")
-print(f"  Words: {len(transcription.sentences[0].words)} words")
+    # Demo 1: Create a sample transcription
+    print("\nDemo 1: Creating Sample Transcription")
+    print("-" * 70)
 
-# Demo 2: Create clips from transcription
-print("\n📌 Demo 2: Finding Clips from Transcription")
-print("-" * 70)
+    transcription = build_sample_transcription()
+    sentences = transcription.sentences
+    words = transcription.words
+    characters = transcription.characters
 
-try:
-    clipfinder = ClipFinder()
-    clips = clipfinder.find_clips(transcription=transcription)
+    print(f"Created transcription: {len(sentences)} sentences, {len(words)} words, {len(characters)} chars")
+    print(f"  Duration: {transcription.start_time:.1f}s - {transcription.end_time:.1f}s")
+    for i, sentence in enumerate(sentences, 1):
+        print(f"  Sentence {i} [{sentence.start_time:.1f}s-{sentence.end_time:.1f}s]: {sentence.text}")
 
-    print(f"✓ Found {len(clips)} clip(s):")
-    for i, clip in enumerate(clips, 1):
+    # Demo 2: Clip objects & ClipFinder
+    print("\nDemo 2: Clips & ClipFinder")
+    print("-" * 70)
+
+    sample_clips = [
+        Clip(
+            start_time=s.start_time,
+            end_time=s.end_time,
+            start_char=s.start_char,
+            end_char=s.end_char,
+        )
+        for s in sentences
+    ]
+    print(f"Constructed {len(sample_clips)} Clip object(s) from sentence spans:")
+    for i, clip in enumerate(sample_clips, 1):
         duration = clip.end_time - clip.start_time
         print(f"  Clip {i}: {clip.start_time:.1f}s - {clip.end_time:.1f}s (Duration: {duration:.1f}s)")
-        if hasattr(clip, 'text') and clip.text:
-            print(f"          Text: \"{clip.text[:50]}...\"" if len(clip.text) > 50 else f"          Text: \"{clip.text}\"")
-except Exception as e:
-    print(f"⚠️  Clip finding requires additional configuration: {type(e).__name__}")
-    print(f"   This is expected in demo mode without full setup")
 
-# Demo 3: YouTube Handler
-print("\n🎥 Demo 3: YouTubeHandler API")
-print("-" * 70)
+    if args.with_embeddings:
+        clipfinder = ClipFinder(min_clip_duration=5, max_clip_duration=60, cutoff_policy="low")
+        found_clips = clipfinder.find_clips(transcription=transcription)
+        print(f"ClipFinder returned {len(found_clips)} clip(s)")
+    else:
+        print("  (Skipping SentenceTransformer download; pass --with-embeddings to run ClipFinder)")
 
-yt_handler = YouTubeHandler(output_dir="/tmp/clipsai_downloads")
+    # Demo 3: YouTube Handler
+    print("\nDemo 3: YouTubeHandler API")
+    print("-" * 70)
 
-# Test URL validation
-test_urls = [
-    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    "https://youtu.be/dQw4w9WgXcQ",
-    "not-a-valid-url"
-]
+    yt_handler = YouTubeHandler(output_dir="/tmp/clipsai_downloads")
+    test_urls = [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://youtu.be/dQw4w9WgXcQ",
+        "not-a-valid-url",
+    ]
+    for url in test_urls:
+        is_valid = yt_handler.is_youtube_url(url)
+        status = "OK" if is_valid else "NO"
+        print(f"  [{status}] {url}: {is_valid}")
 
-for url in test_urls:
-    is_valid = yt_handler.is_youtube_url(url)
-    status = "✓" if is_valid else "✗"
-    print(f"{status} {url}: {is_valid}")
+    # Demo 4: Library Info
+    print("\nDemo 4: ClipsAI Library Information")
+    print("-" * 70)
 
-# Demo 4: Library Info
-print("\n📚 Demo 4: ClipsAI Library Information")
-print("-" * 70)
+    from clipsai import __all__
 
-from clipsai import __all__
-print(f"✓ Available exports from clipsai:")
-for item in __all__:
-    print(f"  • {item}")
+    print("Available exports from clipsai:")
+    for item in __all__:
+        print(f"  - {item}")
 
-# Demo 5: Clip Finder Configuration
-print("\n⚙️  Demo 5: ClipFinder Configuration")
-print("-" * 70)
+    # Demo 5: Clip Finder Configuration
+    print("\nDemo 5: ClipFinder Configuration")
+    print("-" * 70)
 
-config_manager = ClipFinderConfigManager()
-print(f"✓ ClipFinder configuration loaded:")
-print(f"  Config keys: {list(vars(config_manager).keys())[:5]}...")
+    config_manager = ClipFinderConfigManager()
+    default_cfg = config_manager.impute_default_config({})
+    print(f"Default ClipFinder config: {default_cfg}")
 
-print("\n" + "=" * 70)
-print("✅ Demo Complete!")
-print("=" * 70)
-print("\nNext Steps:")
-print("1. Try the YouTube example: python /Users/samsberk/dev/clipsai/sandbox/youtube_example.py")
-print("2. Run tests: pytest /Users/samsberk/dev/clipsai/tests/")
-print("3. Explore notebooks: Jupyter notebooks in /clipsai/sandbox/")
-print("\n")
+    print("\n" + "=" * 70)
+    print("Demo Complete!")
+    print("=" * 70)
+    print("\nNext Steps:")
+    print("1. Run YouTube clip generator: python clipsai-local/youtube_clip_generator.py \"https://www.youtube.com/watch?v=otawyZaOxvs\"")
+    print("2. Run tests: pytest tests/")
+    print("3. Explore notebooks: sandbox/*.ipynb\n")
+
+
+if __name__ == "__main__":
+    main()
