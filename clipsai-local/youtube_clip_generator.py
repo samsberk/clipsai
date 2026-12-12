@@ -171,7 +171,7 @@ def load_or_create_transcript(video_path):
             precision=config["precision"],
             threads=config.get("threads", 1),
         )
-        transcription = transcriber.transcribe(str(video_path), batch_size=config["batch_size"])
+        transcription = transcriber.transcribe(str(video_path), iso6391_lang_code="en", batch_size=config["batch_size"])
         transcription.store_as_json_file(str(transcript_path))
     text_path.write_text(transcription.text or "", encoding="utf-8")
     return transcription
@@ -212,6 +212,7 @@ def cut_clips(video_path, selected, ranking_source):
         encoding="utf-8",
     )
     print(f"Done: {len(selected)} clips saved in {clips_dir}", flush=True)
+    return manifest
 
 
 def heatmap_score(start, end, heatmap):
@@ -298,6 +299,87 @@ def select_non_overlapping(candidates):
     return selected
 
 
+def format_srt_timestamp(seconds: float) -> str:
+    """Convert seconds to SRT timestamp format (HH:MM:SS,mmm)."""
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    millis = int((seconds % 1) * 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def extract_clip_captions(transcription: Transcription, clip_start: float, clip_end: float) -> list[str]:
+    """Extract caption text that falls within the clip's time range.
+
+    Returns a list of caption text strings with their timestamps.
+    """
+    sentences = transcription.get_sentence_info()
+    captions = []
+
+    for sentence in sentences:
+        sent_start = sentence.get("start_time")
+        sent_end = sentence.get("end_time")
+        text = sentence.get("sentence", "").strip()
+
+        if not text or sent_start is None or sent_end is None:
+            continue
+
+        # Check if sentence overlaps with clip
+        if sent_start >= clip_end or sent_end <= clip_start:
+            continue
+
+        # Clip sentence to clip boundaries
+        clip_sent_start = max(sent_start, clip_start)
+        clip_sent_end = min(sent_end, clip_end)
+
+        if clip_sent_end > clip_sent_start:
+            captions.append({
+                "text": text,
+                "start": clip_sent_start,
+                "end": clip_sent_end
+            })
+
+    return captions
+
+
+def generate_clip_captions(video_path, transcription: Transcription, clips: list, clips_dir) -> None:
+    """Generate SRT caption files for each clip.
+
+    Args:
+        video_path: Path to the source video
+        transcription: Transcription object with sentence/character info
+        clips: List of clip dictionaries with 'start', 'end', 'file' keys
+        clips_dir: Directory containing the clips
+    """
+    for clip in clips:
+        clip_start = clip["start"]
+        clip_end = clip["end"]
+        clip_name = Path(clip["file"]).stem
+
+        # Extract captions for this clip
+        captions = extract_clip_captions(transcription, clip_start, clip_end)
+
+        if not captions:
+            print(f"No captions found for {clip_name}", flush=True)
+            continue
+
+        # Generate SRT content
+        srt_lines = []
+        for idx, cap in enumerate(captions, start=1):
+            start_time = format_srt_timestamp(cap["start"] - clip_start)
+            end_time = format_srt_timestamp(cap["end"] - clip_start)
+            text = cap["text"]
+
+            srt_lines.append(f"{idx}")
+            srt_lines.append(f"{start_time} --> {end_time}")
+            srt_lines.append(f"{text}")
+            srt_lines.append("")
+
+        srt_path = clips_dir / f"{clip_name}.srt"
+        srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
+        print(f"Generated captions: {srt_path}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
@@ -322,7 +404,12 @@ def main():
             flush=True,
         )
 
-    cut_clips(video_path, selected, ranking_source)
+    # Cut clips and get manifest
+    manifest = cut_clips(video_path, selected, ranking_source)
+
+    # Generate captions for each clip
+    clips_dir = video_path.parent / "clips"
+    generate_clip_captions(video_path, transcription, manifest, clips_dir)
 
 
 if __name__ == "__main__":
