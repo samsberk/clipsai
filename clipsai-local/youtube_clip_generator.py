@@ -414,9 +414,9 @@ def burn_captions_to_video(video_path, srt_path, output_path):
     # Alignment=2: Bottom-center
     # MarginV=30: Vertical margin from bottom
     # Outline=1.5: Thickness of the black border
-    # FontSize=18: Base font size
+    # FontSize=12: Base font size (~67% of previous 18)
     style = (
-        "FontSize=18,"
+        "FontSize=12,"
         "PrimaryColour=&H00FFFFFF,"  # White
         "OutlineColour=&H00000000,"  # Black
         "BorderStyle=1,"
