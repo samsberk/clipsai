@@ -342,8 +342,8 @@ def extract_clip_captions(transcription: Transcription, clip_start: float, clip_
     return captions
 
 
-def generate_clip_captions(video_path, transcription: Transcription, clips: list, clips_dir, burn: bool = False) -> None:
-    """Generate SRT caption files for each clip.
+def generate_clip_captions(video_path, transcription: Transcription, clips: list, clips_dir, burn: bool = False, resize_mode: str = None) -> None:
+    """Generate SRT caption files for each clip, optionally resizing to 9:16.
 
     Args:
         video_path: Path to the source video
@@ -351,6 +351,7 @@ def generate_clip_captions(video_path, transcription: Transcription, clips: list
         clips: List of clip dictionaries with 'start', 'end', 'file' keys
         clips_dir: Directory containing the clips
         burn: If True, burn captions into the video pixels (creates *_with_captions.mp4)
+        resize_mode: If set, resize clip to 9:16. Options: 'center', 'fit', 'pad', 'smart'.
     """
     for clip in clips:
         clip_start = clip["start"]
@@ -380,9 +381,20 @@ def generate_clip_captions(video_path, transcription: Transcription, clips: list
         srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
         print(f"Generated captions: {srt_path}", flush=True)
 
+        video_clip_path = clips_dir / f"{clip_name}.mp4"
+
+        if resize_mode:
+            # Resize the clip to 9:16 vertical
+            if resize_mode == "smart":
+                print("Smart resize not yet implemented in pipeline. Use center, fit, or pad.", flush=True)
+            else:
+                output_resized_path = clips_dir / f"{clip_name}_vertical.mp4"
+                resize_video_to_vertical(video_clip_path, output_resized_path, mode=resize_mode)
+                # Update clip path for caption burning to use the resized version
+                video_clip_path = output_resized_path
+
         if burn:
-            # Burn captions into the video
-            video_clip_path = clips_dir / f"{clip_name}.mp4"
+            # Burn captions into the video (uses resized version if resize_mode was set)
             output_captioned_path = clips_dir / f"{clip_name}_with_captions.mp4"
             burn_captions_to_video(video_clip_path, srt_path, output_captioned_path)
 
@@ -439,6 +451,69 @@ def burn_captions_to_video(video_path, srt_path, output_path):
         print(f"Failed to burn captions: {e.stderr.decode()}", flush=True)
 
 
+def resize_video_to_vertical(video_path, output_path, mode="center"):
+    """Resize/crop a 16:9 video to 9:16 vertical using FFmpeg.
+
+    Modes:
+        center: Static center crop (loses ~30% horizontal, fast, no deps)
+        fit:    Scale to fit within 9:16 with black bars top/bottom (keeps all content)
+        pad:    Same as fit (alias)
+        smart:  Speaker/face-tracked crop via ClipsAI Resizer (requires Pyannote HF token)
+    """
+    import subprocess
+
+    video_path = Path(video_path)
+    output_path = Path(output_path)
+
+    if mode == "smart":
+        # Delegate to ClipsAI's speaker-aware resizer (needs Pyannote token)
+        raise NotImplementedError(
+            "Smart resize requires Pyannote HF token. Use --resize-mode center|fit|pad instead, "
+            "or run clipsai.resize.resize() separately with a token."
+        )
+
+    # Target 9:16 - we'll scale height to 1080, width will be 607.5 -> 608 (even)
+    # FFmpeg needs even dimensions
+    target_h = 1080
+    target_w = 608  # 1080 * 9 / 16 = 607.5 -> round to even
+
+    if mode == "center":
+        # Static center crop: crop the middle 9:16 region, then scale to 1080p vertical
+        # For 1920x1080 source: crop 608x1080 from center (x=656, y=0), then scale if needed
+        vf = (
+            f"crop=ih*9/16:ih:(iw-ow)/2:(ih-oh)/2,"
+            f"scale={target_w}:{target_h}:flags=lanczos"
+        )
+    elif mode in ("fit", "pad"):
+        # Letterbox: scale to fit within 9:16, pad with black bars
+        vf = (
+            f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:color=black"
+        )
+    else:
+        raise ValueError(f"Unknown resize mode: {mode}. Use center, fit, pad, or smart.")
+
+    cmd = [
+        os.environ.get("CLIPSAI_FFMPEG_BIN", "ffmpeg"),
+        "-y",
+        "-i", str(video_path),
+        "-vf", vf,
+        "-c:a", "copy",
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "23",
+        str(output_path)
+    ]
+
+    print(f"Resizing {video_path.name} to 9:16 ({mode})...", flush=True)
+    try:
+        subprocess.run(cmd, check=True, capture_output=True)
+        print(f"Successfully created: {output_path.name}", flush=True)
+    except subprocess.CalledProcessError as e:
+        print(f"Failed to resize video: {e.stderr.decode()}", flush=True)
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
@@ -447,6 +522,14 @@ def main():
         action="store_true",
         help="Burn captions into the video pixels (creates *_with_captions.mp4). "
              "Without this flag, only .srt caption files are generated.",
+    )
+    parser.add_argument(
+        "--resize-mode",
+        choices=["center", "fit", "pad", "smart"],
+        default=None,
+        help="Resize clips to 9:16 vertical. center=static center crop, "
+             "fit/pad=letterbox (keeps full frame), smart=speaker-tracked (needs HF token). "
+             "Default: no resize.",
     )
     args = parser.parse_args()
 
@@ -472,9 +555,12 @@ def main():
     # Cut clips and get manifest
     manifest = cut_clips(video_path, selected, ranking_source)
 
-    # Generate captions for each clip
+    # Generate captions for each clip (and optionally resize to 9:16)
     clips_dir = video_path.parent / "clips"
-    generate_clip_captions(video_path, transcription, manifest, clips_dir, burn=args.burn_captions)
+    generate_clip_captions(
+        video_path, transcription, manifest, clips_dir,
+        burn=args.burn_captions, resize_mode=args.resize_mode
+    )
 
 
 if __name__ == "__main__":

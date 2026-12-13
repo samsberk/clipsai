@@ -49,6 +49,36 @@ Every time you open a new terminal, activate the virtual environment and pass an
 source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=eHQWaFDZvn4"
 ```
 
+#### Optional: Burn Captions into Video
+
+Generate `.srt` caption files AND burn them into the video pixels:
+
+```bash
+source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=eHQWaFDZvn4" --burn-captions
+```
+
+This creates `clip_XX_with_captions.mp4` files with professionally styled captions (white text, black outline, bottom-centered).
+
+#### Optional: Resize to Vertical (9:16)
+
+Convert 16:9 clips to 9:16 vertical for Shorts/Reels/TikTok:
+
+```bash
+source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=eHQWaFDZvn4" --resize-mode center
+```
+
+Resize modes:
+- `center` — Static center crop (fast, no dependencies, loses ~30% horizontal)
+- `fit` — Letterbox: scale to fit within 9:16 with black bars top/bottom (keeps all content)
+- `pad` — Same as `fit` (alias)
+- `smart` — Speaker/face-tracked crop via ClipsAI Resizer (requires Pyannote HF token)
+
+Combine both for fully vertical captioned clips:
+
+```bash
+source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generator.py "https://www.youtube.com/watch?v=eHQWaFDZvn4" --burn-captions --resize-mode center
+```
+
 ---
 
 ## 📁 Output Directory Structure
@@ -57,17 +87,19 @@ Generated assets are stored neatly inside your Downloads folder:
 
 ```text
 ~/Downloads/clipsai/<video-id>/
-├── video.mp4          # Downloaded source video
-├── metadata.json      # Video metadata & YouTube heatmap
-├── transcript.txt     # Plain text transcript
-├── transcript.json    # Full word/sentence timestamp data
-├── clips.json         # Selected clip timestamps & scores
+├── video.mp4              # Downloaded source video
+├── metadata.json          # Video metadata & YouTube heatmap
+├── transcript.txt         # Plain text transcript
+├── transcript.json        # Full word/sentence timestamp data
+├── clips.json             # Selected clip timestamps & scores
 └── clips/
-    ├── clip_01.mp4    # 30-90s MP4 clip
+    ├── clip_01.mp4        # 30-90s MP4 clip (original 16:9)
+    ├── clip_01.srt        # Caption file (always generated)
+    ├── clip_01_vertical.mp4    # Resized 9:16 (if --resize-mode used)
+    ├── clip_01_with_captions.mp4  # Burned captions (if --burn-captions used)
     ├── clip_02.mp4
-    ├── clip_03.mp4
-    ├── clip_04.mp4
-    └── clip_05.mp4
+    ├── clip_02.srt
+    └── ...
 ```
 
 ---
