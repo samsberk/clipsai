@@ -81,6 +81,41 @@ source .venvs/clipsai/bin/activate && python clipsai-local/youtube_clip_generato
 
 ---
 
+## 📺 YouTube Auto-Uploader
+
+Automatically upload your generated clips to your YouTube channel.
+
+### 1. Setup Authentication (One-time)
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/).
+2. Create a project and enable **YouTube Data API v3**.
+3. Create **OAuth 2.0 Client ID** (Type: Desktop App) and download the JSON.
+4. Save the JSON file as `clipsai-local/client_secret.json`.
+5. Run the authentication script:
+
+   ```bash
+   source .venvs/clipsai/bin/activate && python3 clipsai-local/setup_oauth.py
+   ```
+
+6. Follow the browser prompts to select your channel and grant permission.
+
+### 2. Upload a Clip
+
+Once authenticated, you can upload any clip with a single command:
+
+```bash
+source .venvs/clipsai/bin/activate && python3 clipsai-local/youtube_uploader.py --clip-path "/Users/samsberk/Downloads/clipsai/T9DHkk_C6yo/clips/clip_01.mp4"
+```
+
+**Options:**
+
+- `--clip-path` — Path to the `.mp4` file (Required)
+- `--title` — Custom title (Optional)
+- `--description` — Custom description (Optional)
+- `--privacy` — `public`, `private`, or `unlisted` (Default: `unlisted`)
+
+---
+
 ## 📁 Output Directory Structure
 
 Generated assets are stored neatly inside your Downloads folder:

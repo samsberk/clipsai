@@ -214,3 +214,5 @@ clipsai-local/cache/matplotlib/*.json
 # Ignore macOS system files
 .DS_Store
 
+client_secret.json
+youtube_token.json
